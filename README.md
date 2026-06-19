@@ -1,12 +1,12 @@
 <p align="center">
-  <img src="Icons/YamlConverter.png" width="128" alt="YAML Convert icon" />
+  <img src="Icons/Transmute.png" width="128" alt="Transmute icon" />
 </p>
 
-<h1 align="center">YAML Convert</h1>
+<h1 align="center">Transmute</h1>
 
 <p align="center">
-  <strong>Live YAML ⇄ JSON converter for macOS</strong><br />
-  Edit in either format — the other updates in real time.
+  <strong>Live YAML · JSON · TOML · TOON converter for macOS</strong><br />
+  Edit in any format — convert any format to any other in real time.
 </p>
 
 ---
@@ -38,18 +38,18 @@
 
 ```bash
 # Clone
-git clone git@github.com:nyteshade/YamlConvert.git
-cd YamlConvert
+git clone git@github.com:nyteshade/Transmute.git
+cd Transmute
 
 # Build & run the .app bundle
 ./build-app.sh
-open ".build/YAML Convert.app"
+open ".build/Transmute.app"
 ```
 
 To install system-wide:
 
 ```bash
-cp -R ".build/YAML Convert.app" /Applications/
+cp -R ".build/Transmute.app" /Applications/
 ```
 
 ## Development
@@ -68,17 +68,17 @@ swift run
 ## Project Structure
 
 ```
-YamlConvert/
+Transmute/
 ├── Package.swift                  # SPM manifest; depends on Yams 5.x
 ├── build-app.sh                   # Release build + .app bundle creation
 ├── Resources/
 │   └── Info.plist                 # Bundle metadata, document type associations
 ├── Icons/
-│   ├── YamlConverter.icns         # App icon
-│   └── YamlConverter.png          # README icon
-├── Sources/YAMLConvert/
+│   ├── Transmute.icns             # App icon
+│   └── Transmute.png              # README icon
+├── Sources/Transmute/
 │   ├── App/
-│   │   ├── YAMLConvertApp.swift   # @main entry, SwiftUI commands, Settings scene
+│   │   ├── TransmuteApp.swift     # @main entry, SwiftUI commands, Settings scene
 │   │   ├── AppDelegate.swift      # NSApplicationDelegate — dock drops, lifecycle, window close
 │   │   └── AppState.swift         # Global state, document/tab/pasteboard management
 │   ├── Models/
@@ -94,7 +94,7 @@ YamlConvert/
 │       ├── TabBarView.swift        # Document tab bar with dirty indicators
 │       └── SettingsView.swift      # Font / theme / behavior preferences panel
 └── Tests/
-    └── YAMLConvertTests/
+    └── TransmuteTests/
         └── ConversionEngineTests.swift  # 15 unit tests — all passing
 ```
 

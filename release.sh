@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # ────────────────────────────────────────────────────────────
-# YAML Convert — GitHub Release Script
+# Transmute — GitHub Release Script
 # ────────────────────────────────────────────────────────────
 # Prerequisites:
 #   - GitHub CLI (`brew install gh`) and authenticated (`gh auth login`)
@@ -25,9 +25,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
 VERSION="${1:-}"
-APP_NAME="YAML Convert"
+APP_NAME="Transmute"
 APP_PATH=".build/${APP_NAME}.app"
-ZIP_NAME="YAMLConvert-${VERSION}.zip"
+ZIP_NAME="Transmute-${VERSION}.zip"
 
 # ── Validate ─────────────────────────────────────────────
 if [ -z "$VERSION" ]; then
@@ -87,7 +87,7 @@ echo ""
 echo "📋  Creating GitHub release..."
 RELEASE_NOTES="Release ${TAG}
 
-**YAML Convert** — live YAML ⇄ JSON converter for macOS.
+**Transmute** — live converter for YAML, JSON, TOML, and TOON on macOS.
 
 ### Installation
 1. Download \`${ZIP_NAME}\`
@@ -95,7 +95,7 @@ RELEASE_NOTES="Release ${TAG}
 3. Right-click → Open (to bypass Gatekeeper for ad-hoc builds)
 
 ### Changes
-See [commits](https://github.com/nyteshade/YamlConvert/commits/main) for details."
+See [commits](https://github.com/nyteshade/Transmute/commits/main) for details."
 
 gh release create "$TAG" \
     --title "${APP_NAME} ${TAG}" \

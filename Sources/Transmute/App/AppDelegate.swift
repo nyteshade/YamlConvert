@@ -119,10 +119,11 @@ final class CloseWindowDelegate: NSObject, NSWindowDelegate {
 
             switch alert.runModal() {
             case .alertFirstButtonReturn:
+                let format = doc.format(for: doc.editingPane)
                 if let url = doc.fileURL {
-                    try? doc.save(to: url, format: doc.activeFormat)
+                    try? doc.save(to: url, as: AppState.format(forExtension: url.pathExtension) ?? format)
                 } else {
-                    state.saveDocumentAs(doc: doc, format: doc.editingPane)
+                    state.saveDocumentAs(doc: doc, format: format)
                     return false
                 }
             case .alertSecondButtonReturn:

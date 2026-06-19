@@ -1,10 +1,10 @@
 import Foundation
 
-/// Persists user preferences to ~/Library/Application Support/YAMLConvert/
+/// Persists user preferences to ~/Library/Application Support/Transmute/
 enum PreferencesStore {
     private static var appSupportURL: URL {
         let paths = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)
-        let dir = paths[0].appendingPathComponent("YAMLConvert")
+        let dir = paths[0].appendingPathComponent("Transmute")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }

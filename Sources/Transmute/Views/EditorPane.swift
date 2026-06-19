@@ -112,48 +112,58 @@ struct HighlightedEditor: NSViewRepresentable {
 
 struct EditorPane: View {
     @ObservedObject var document: Document
-    let format: DocumentFormat
+    let pane: Pane
     @EnvironmentObject var appState: AppState
 
     @State private var showCopiedToast = false
     @State private var toastWorkItem: DispatchWorkItem?
     @State private var isActive: Bool = false
 
+    /// The format this pane currently displays.
+    private var format: DocumentFormat { document.format(for: pane) }
+
     var body: some View {
         VStack(spacing: 0) {
-            // Tab header — full-width button to switch panes, inner actions use high-priority gestures
-            Button(action: {
-                isActive = true
-                document.editingPane = format
-            }) {
-                HStack(spacing: 6) {
-                    Text(format.rawValue)
-                        .font(.system(size: 12, weight: isActive ? .bold : .regular))
-                        .foregroundColor(isActive ? .primary : .secondary)
-
-                    Spacer()
-
-                    Image(systemName: "doc.on.doc")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                        .frame(width: 20, height: 20)
-                        .contentShape(Rectangle())
-                        .highPriorityGesture(TapGesture().onEnded { copyToClipboard() })
-                        .help("Copy \(format.rawValue) to Clipboard")
-
-                    Image(systemName: "text.alignleft")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                        .frame(width: 20, height: 20)
-                        .contentShape(Rectangle())
-                        .highPriorityGesture(TapGesture().onEnded { document.prettyPrint() })
-                        .help("Pretty Print \(format.rawValue)")
+            // Tab header — per-pane format picker plus copy / pretty-print actions.
+            // Tapping empty header space activates the pane; the controls handle
+            // their own taps.
+            HStack(spacing: 6) {
+                Picker("", selection: Binding(
+                    get: { document.format(for: pane) },
+                    set: { document.changeFormat(of: pane, to: $0) }
+                )) {
+                    ForEach(DocumentFormat.allCases) { fmt in
+                        Text(fmt.rawValue).tag(fmt)
+                    }
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .contentShape(Rectangle())
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .fixedSize()
+                .font(.system(size: 12, weight: isActive ? .bold : .regular))
+                .help("Format for this pane")
+
+                Spacer()
+
+                Image(systemName: "doc.on.doc")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .frame(width: 20, height: 20)
+                    .contentShape(Rectangle())
+                    .highPriorityGesture(TapGesture().onEnded { copyToClipboard() })
+                    .help("Copy \(format.rawValue) to Clipboard")
+
+                Image(systemName: "text.alignleft")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .frame(width: 20, height: 20)
+                    .contentShape(Rectangle())
+                    .highPriorityGesture(TapGesture().onEnded { activate(); document.prettyPrint() })
+                    .help("Pretty Print \(format.rawValue)")
             }
-            .buttonStyle(.plain)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .contentShape(Rectangle())
+            .onTapGesture { activate() }
             .background(
                 isActive
                     ? Color.accentColor.opacity(0.12)
@@ -179,16 +189,8 @@ struct EditorPane: View {
             // Editor
             ZStack(alignment: .topTrailing) {
                 let textBinding = Binding(
-                    get: {
-                        format == .yaml ? document.yamlText : document.jsonText
-                    },
-                    set: { newValue in
-                        if format == .yaml {
-                            document.yamlDidChange(newValue)
-                        } else {
-                            document.jsonDidChange(newValue)
-                        }
-                    }
+                    get: { document.text(for: pane) },
+                    set: { newValue in document.paneDidChange(pane, newValue) }
                 )
 
                 HighlightedEditor(
@@ -197,10 +199,7 @@ struct EditorPane: View {
                     fontSize: appState.settings.fontSize,
                     fontName: appState.settings.fontName,
                     onTextChange: { _ in },
-                    onBecomeActive: {
-                        isActive = true
-                        document.editingPane = format
-                    },
+                    onBecomeActive: { activate() },
                     onCopyAction: {
                         showCopyToast()
                     },
@@ -262,55 +261,51 @@ struct EditorPane: View {
             }
         )
         .onAppear {
-            isActive = document.editingPane == format
+            isActive = document.editingPane == pane
         }
         .onChange(of: document.editingPane) { _, newPane in
             withAnimation(.easeInOut(duration: 0.15)) {
-                isActive = newPane == format
+                isActive = newPane == pane
             }
         }
     }
 
+    private func activate() {
+        isActive = true
+        document.editingPane = pane
+    }
+
     private func copyToClipboard() {
-        let content = format == .yaml ? document.yamlText : document.jsonText
+        let content = document.text(for: pane)
         guard !content.isEmpty else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(content, forType: .string)
         showCopyToast()
     }
 
-    /// Smart paste: if pasted content is valid for the OTHER format, redirect it there.
+    /// Smart paste: if pasted content doesn't parse as this pane's format but does
+    /// parse as the opposite pane's format, redirect it there.
     /// Returns true if the paste was handled (redirected).
     private func handleSmartPaste(_ pastedString: String) -> Bool {
         let trimmed = pastedString.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }
 
-        let detectedFormat: DocumentFormat
-        if (try? ConversionEngine.parseJSON(trimmed)) != nil {
-            detectedFormat = .json
-        } else if (try? ConversionEngine.parseYAML(trimmed)) != nil {
-            detectedFormat = .yaml
-        } else {
-            return false // can't parse as either — let default paste handle it
-        }
-
-        // If the pasted content matches the current pane's format, let default paste proceed
-        if detectedFormat == format {
+        // If it parses as this pane's own format, let the default paste proceed.
+        if (try? ConversionEngine.parse(trimmed, as: format)) != nil {
             return false
         }
 
-        // Content is the opposite format — redirect it
-        switch detectedFormat {
-        case .json:
-            document.jsonText = trimmed
-            document.jsonDidChange(trimmed)
-        case .yaml:
-            document.yamlText = trimmed
-            document.yamlDidChange(trimmed)
+        // Otherwise, if it parses as the opposite pane's format, redirect it there.
+        let otherFormat = document.format(for: pane.opposite)
+        guard otherFormat != format,
+              (try? ConversionEngine.parse(trimmed, as: otherFormat)) != nil
+        else {
+            return false // can't place it — let the default paste handle it
         }
 
-        // Switch focus to the pane that received the content
-        document.editingPane = detectedFormat
+        document.setText(trimmed, for: pane.opposite)
+        document.paneDidChange(pane.opposite, trimmed)
+        document.editingPane = pane.opposite
         showCopyToast() // feedback
         return true
     }

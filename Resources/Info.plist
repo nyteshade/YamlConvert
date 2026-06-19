@@ -5,15 +5,15 @@
     <key>CFBundleDevelopmentRegion</key>
     <string>en</string>
     <key>CFBundleDisplayName</key>
-    <string>YAML Convert</string>
+    <string>Transmute</string>
     <key>CFBundleExecutable</key>
-    <string>YAMLConvert</string>
+    <string>Transmute</string>
     <key>CFBundleIdentifier</key>
-    <string>com.yamlconvert.app</string>
+    <string>com.nyteshade.transmute</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>YAML Convert</string>
+    <string>Transmute</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>

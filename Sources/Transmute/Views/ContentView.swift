@@ -42,7 +42,7 @@ struct ContentView: View {
                 .font(.system(size: 48))
                 .foregroundColor(.secondary)
 
-            Text("YAML ⇄ JSON Converter")
+            Text("YAML · JSON · TOML · TOON Converter")
                 .font(.largeTitle)
                 .fontWeight(.bold)
 
@@ -62,7 +62,7 @@ struct ContentView: View {
             }
 
             VStack(spacing: 4) {
-                Text("Tip: Drag and drop YAML or JSON files here")
+                Text("Tip: Drag and drop YAML, JSON, TOML, or TOON files here")
                     .font(.caption)
                     .foregroundColor(.secondary)
                 Text("Tip: Copy YAML or JSON to clipboard, then ⌘N")
@@ -96,7 +96,7 @@ struct ContentView: View {
                 Spacer()
 
                 HStack(spacing: 16) {
-                    Text("Editing: \(doc.editingPane.rawValue)")
+                    Text("Editing: \(doc.format(for: doc.editingPane).rawValue)")
                         .font(.caption)
                         .foregroundColor(.secondary)
 
@@ -163,10 +163,13 @@ struct ContentView: View {
 
             if provider.hasItemConformingToTypeIdentifier(UTType.utf8PlainText.identifier) ||
                provider.hasItemConformingToTypeIdentifier(UTType.text.identifier) {
+                // Capture the advertised UTIs so the detector can trust an explicit
+                // type (e.g. public.json) before falling back to content sniffing.
+                let typeIDs = provider.registeredTypeIdentifiers
                 provider.loadItem(forTypeIdentifier: UTType.utf8PlainText.identifier, options: nil) { item, _ in
                     if let text = item as? String, !text.isEmpty {
                         DispatchQueue.main.async {
-                            appState.openDocument(from: text, title: "Dropped Content")
+                            appState.openDocument(from: text, title: "Dropped Content", typeIdentifiers: typeIDs)
                         }
                     }
                 }
@@ -176,7 +179,7 @@ struct ContentView: View {
 
     private func openFileDialog() {
         let panel = NSOpenPanel()
-        panel.title = "Open YAML or JSON Document"
+        panel.title = "Open Document"
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
         panel.canChooseFiles = true
@@ -184,6 +187,8 @@ struct ContentView: View {
             .yaml,
             UTType(filenameExtension: "yml")!,
             .json,
+            UTType(filenameExtension: "toml")!,
+            UTType(filenameExtension: "toon")!,
         ]
 
         panel.begin { response in

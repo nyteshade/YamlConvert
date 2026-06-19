@@ -58,7 +58,14 @@ struct SyntaxHighlighter {
         fontSize: CGFloat = 14,
         fontName: String = "SF Mono"
     ) -> NSAttributedString {
-        let tokens = format == .json ? JSONLexer.lex(text) : YAMLLexer.lex(text)
+        let tokens: [Token]
+        switch format {
+        case .json: tokens = JSONLexer.lex(text)
+        case .toml: tokens = TOMLLexer.lex(text)
+        // YAML and TOON share the indentation-based lexer; TOON's block syntax is
+        // close enough to YAML that the YAML lexer is a faithful approximation.
+        case .yaml, .toon: tokens = YAMLLexer.lex(text)
+        }
         let baseFont = NSFont(name: fontName, size: fontSize)
             ?? NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
 
@@ -671,6 +678,313 @@ private enum YAMLLexer {
             }
         }
         return -1
+    }
+}
+
+// ============================================================================
+// MARK: - TOML Lexer
+// ============================================================================
+
+/// Line-oriented TOML lexer. TOML is largely line-based — `key = value` pairs and
+/// `[table]` / `[[array.of.tables]]` headers — with `#` comments. The one piece of
+/// cross-line state is multi-line basic/literal strings (`"""…"""` / `'''…'''`),
+/// which is tracked between lines.
+private enum TOMLLexer {
+
+    static func lex(_ text: String) -> [Token] {
+        var tokens: [Token] = []
+
+        var inMultiline = false
+        var multilineDelim: Character = "\""
+
+        for (start, line) in splitWithOffsets(text) {
+            let chars = Array(line)
+            let n = chars.count
+
+            // Continuation of an open multi-line string.
+            if inMultiline {
+                if let closeEnd = findMultilineClose(chars, delim: multilineDelim) {
+                    tokens.append(Token(type: .string, range: nsRange(start, closeEnd)))
+                    inMultiline = false
+                } else if n > 0 {
+                    tokens.append(Token(type: .string, range: nsRange(start, n)))
+                }
+                continue
+            }
+
+            // Skip leading whitespace.
+            var i = 0
+            while i < n && (chars[i] == " " || chars[i] == "\t") { i += 1 }
+            if i >= n { continue }
+
+            // Whole-line comment.
+            if chars[i] == "#" {
+                tokens.append(Token(type: .comment, range: nsRange(start + i, n - i)))
+                continue
+            }
+
+            // Table header: [table] or [[array.of.tables]].
+            if chars[i] == "[" {
+                tokenizeTableHeader(chars, base: start, start: i, into: &tokens)
+                continue
+            }
+
+            // key = value
+            if let eq = findAssignmentEquals(chars, start: i) {
+                tokenizeKey(chars, base: start, start: i, end: eq, into: &tokens)
+                tokens.append(Token(type: .punctuation, range: nsRange(start + eq, 1)))
+                if let openedDelim = tokenizeValue(chars, base: start, start: eq + 1, into: &tokens) {
+                    inMultiline = true
+                    multilineDelim = openedDelim
+                }
+                continue
+            }
+            // Anything else (stray text) is left at the default color.
+        }
+
+        return tokens
+    }
+
+    // MARK: - Line / structure helpers
+
+    /// Split into (characterOffset, lineWithoutNewline) pairs. Offsets are in
+    /// Character units, matching the convention used by the other lexers.
+    private static func splitWithOffsets(_ text: String) -> [(Int, String)] {
+        let arr = Array(text)
+        var result: [(Int, String)] = []
+        var lineStart = 0
+        var i = 0
+        while i <= arr.count {
+            if i == arr.count || arr[i] == "\n" {
+                result.append((lineStart, String(arr[lineStart..<i])))
+                lineStart = i + 1
+            }
+            i += 1
+        }
+        return result
+    }
+
+    /// Find the first `=` that separates a key from a value, respecting quotes.
+    /// Returns nil if the line has no assignment (e.g. it's all comment).
+    private static func findAssignmentEquals(_ chars: [Character], start: Int) -> Int? {
+        let n = chars.count
+        var i = start
+        var inSQ = false, inDQ = false
+        while i < n {
+            let ch = chars[i]
+            if ch == "'" && !inDQ { inSQ.toggle(); i += 1; continue }
+            if ch == "\"" && !inSQ { inDQ.toggle(); i += 1; continue }
+            if inDQ && ch == "\\" { i += 2; continue }
+            if !inSQ && !inDQ {
+                if ch == "#" { return nil }
+                if ch == "=" { return i }
+            }
+            i += 1
+        }
+        return nil
+    }
+
+    /// Tokenize a `[table]` / `[[array.of.tables]]` header line.
+    private static func tokenizeTableHeader(
+        _ chars: [Character], base: Int, start: Int, into tokens: inout [Token]
+    ) {
+        let n = chars.count
+        var i = start
+        let doubled = i + 1 < n && chars[i + 1] == "["
+        let openLen = doubled ? 2 : 1
+        tokens.append(Token(type: .punctuation, range: nsRange(base + i, openLen)))
+        i += openLen
+
+        let nameStart = i
+        while i < n && chars[i] != "]" { i += 1 }
+        tokenizeKey(chars, base: base, start: nameStart, end: i, into: &tokens)
+
+        if i < n {
+            let closeLen = (doubled && i + 1 < n && chars[i + 1] == "]") ? 2 : 1
+            tokens.append(Token(type: .punctuation, range: nsRange(base + i, closeLen)))
+            i += closeLen
+        }
+
+        // Trailing comment after the header.
+        while i < n && (chars[i] == " " || chars[i] == "\t") { i += 1 }
+        if i < n && chars[i] == "#" {
+            tokens.append(Token(type: .comment, range: nsRange(base + i, n - i)))
+        }
+    }
+
+    /// Tokenize a (possibly dotted, possibly quoted) key in `chars[start..<end]`.
+    private static func tokenizeKey(
+        _ chars: [Character], base: Int, start: Int, end: Int, into tokens: inout [Token]
+    ) {
+        var i = start
+        while i < end {
+            let ch = chars[i]
+            if ch == " " || ch == "\t" { i += 1; continue }
+            if ch == "." {
+                tokens.append(Token(type: .punctuation, range: nsRange(base + i, 1)))
+                i += 1
+                continue
+            }
+            if ch == "\"" || ch == "'" {
+                let startPos = i
+                i = readQuoted(chars, from: i, quote: ch, upTo: end)
+                tokens.append(Token(type: .key, range: nsRange(base + startPos, i - startPos)))
+                continue
+            }
+            // Bare key segment.
+            let startPos = i
+            while i < end && chars[i] != "." && chars[i] != " " && chars[i] != "\t" { i += 1 }
+            if i > startPos {
+                tokens.append(Token(type: .key, range: nsRange(base + startPos, i - startPos)))
+            }
+        }
+    }
+
+    // MARK: - Value tokenization
+
+    /// Tokenize the value portion of a line. Returns the delimiter character if an
+    /// unterminated multi-line string was opened (so the caller can carry state).
+    private static func tokenizeValue(
+        _ chars: [Character], base: Int, start: Int, into tokens: inout [Token]
+    ) -> Character? {
+        let n = chars.count
+        var i = start
+
+        while i < n {
+            let ch = chars[i]
+
+            if ch == " " || ch == "\t" || ch == "\r" { i += 1; continue }
+
+            if ch == "#" {
+                tokens.append(Token(type: .comment, range: nsRange(base + i, n - i)))
+                return nil
+            }
+
+            // Structural punctuation (arrays, inline tables, separators).
+            if ch == "{" || ch == "}" || ch == "[" || ch == "]" || ch == "," || ch == "=" {
+                tokens.append(Token(type: .punctuation, range: nsRange(base + i, 1)))
+                i += 1
+                continue
+            }
+
+            // Strings — multi-line (""" / ''') or single-line (" / ').
+            if ch == "\"" || ch == "'" {
+                if i + 2 < n && chars[i + 1] == ch && chars[i + 2] == ch {
+                    let startPos = i
+                    i += 3
+                    var closed = false
+                    while i < n {
+                        if matchTriple(chars, i, ch) {
+                            i += 3; closed = true; break
+                        }
+                        if ch == "\"" && chars[i] == "\\" { i += 2; continue }
+                        i += 1
+                    }
+                    tokens.append(Token(type: .string, range: nsRange(base + startPos, i - startPos)))
+                    if !closed { return ch }
+                } else {
+                    let startPos = i
+                    i = readQuoted(chars, from: i, quote: ch, upTo: n)
+                    tokens.append(Token(type: .string, range: nsRange(base + startPos, i - startPos)))
+                }
+                continue
+            }
+
+            // Booleans.
+            if matchAt(chars, i, "true") && isValueEndAt(chars, i + 4, n) {
+                tokens.append(Token(type: .boolean, range: nsRange(base + i, 4))); i += 4; continue
+            }
+            if matchAt(chars, i, "false") && isValueEndAt(chars, i + 5, n) {
+                tokens.append(Token(type: .boolean, range: nsRange(base + i, 5))); i += 5; continue
+            }
+
+            // Float keywords.
+            if (matchAt(chars, i, "inf") || matchAt(chars, i, "nan")) && isValueEndAt(chars, i + 3, n) {
+                tokens.append(Token(type: .number, range: nsRange(base + i, 3))); i += 3; continue
+            }
+
+            // Numbers, dates, date-times.
+            if ch.isNumber
+                || ((ch == "+" || ch == "-") && i + 1 < n && (chars[i + 1].isNumber || chars[i + 1] == "i" || chars[i + 1] == "n")) {
+                let startPos = i
+                i = readNumberOrDate(chars, from: i)
+                tokens.append(Token(type: .number, range: nsRange(base + startPos, i - startPos)))
+                continue
+            }
+
+            // Bare word: only meaningful as an inline-table key (followed by `=`).
+            if ch.isIdentStart {
+                let startPos = i
+                while i < n && chars[i].isIdent { i += 1 }
+                var j = i
+                while j < n && (chars[j] == " " || chars[j] == "\t") { j += 1 }
+                if j < n && chars[j] == "=" {
+                    tokens.append(Token(type: .key, range: nsRange(base + startPos, i - startPos)))
+                }
+                continue
+            }
+
+            i += 1
+        }
+        return nil
+    }
+
+    // MARK: - Scalar readers
+
+    /// Advance past a single-line quoted string starting at `from` (a quote char).
+    /// Basic strings (`"`) honor backslash escapes; literal strings (`'`) do not.
+    private static func readQuoted(_ chars: [Character], from: Int, quote: Character, upTo limit: Int) -> Int {
+        var i = from + 1
+        while i < limit {
+            if quote == "\"" && chars[i] == "\\" { i += 2; continue }
+            if chars[i] == quote { return i + 1 }
+            i += 1
+        }
+        return i
+    }
+
+    /// Consume a number / local-date / date-time token. Permissive: stops at a
+    /// structural delimiter, but allows the single space inside an RFC3339-style
+    /// local date-time (`1979-05-27 07:32:00`).
+    private static func readNumberOrDate(_ chars: [Character], from: Int) -> Int {
+        let n = chars.count
+        var i = from
+        if i < n && (chars[i] == "+" || chars[i] == "-") { i += 1 }
+        while i < n {
+            let c = chars[i]
+            if c == " " {
+                // Allow one date/time-joining space, else stop.
+                let consumed = chars[from..<i]
+                if (consumed.contains("-") || consumed.contains(":")),
+                   i + 1 < n, chars[i + 1].isNumber {
+                    i += 1
+                    continue
+                }
+                break
+            }
+            if c == "\t" || c == "," || c == "]" || c == "}" || c == "#" || c == "=" { break }
+            i += 1
+        }
+        return i
+    }
+
+    // MARK: - Multi-line string helpers
+
+    private static func matchTriple(_ chars: [Character], _ i: Int, _ ch: Character) -> Bool {
+        i + 2 <= chars.count - 1 && chars[i] == ch && chars[i + 1] == ch && chars[i + 2] == ch
+    }
+
+    /// Within a line that continues an open multi-line string, find the index just
+    /// past the closing triple-delimiter, or nil if it doesn't close on this line.
+    private static func findMultilineClose(_ chars: [Character], delim: Character) -> Int? {
+        let n = chars.count
+        var i = 0
+        while i < n {
+            if delim == "\"" && chars[i] == "\\" { i += 2; continue }
+            if matchTriple(chars, i, delim) { return i + 3 }
+            i += 1
+        }
+        return nil
     }
 }
 

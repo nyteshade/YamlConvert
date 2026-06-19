@@ -2,23 +2,27 @@
 import PackageDescription
 
 let package = Package(
-    name: "YAMLConvert",
+    name: "Transmute",
     platforms: [.macOS(.v14)],
     dependencies: [
         .package(url: "https://github.com/jpsim/Yams.git", from: "5.3.0"),
+        .package(url: "https://github.com/LebJe/TOMLKit.git", from: "0.6.0"),
+        .package(url: "https://github.com/toon-format/toon-swift.git", from: "0.4.0"),
     ],
     targets: [
         .executableTarget(
-            name: "YAMLConvert",
+            name: "Transmute",
             dependencies: [
                 .product(name: "Yams", package: "Yams"),
+                .product(name: "TOMLKit", package: "TOMLKit"),
+                .product(name: "ToonFormat", package: "toon-swift"),
             ],
-            path: "Sources/YAMLConvert"
+            path: "Sources/Transmute"
         ),
         .testTarget(
-            name: "YAMLConvertTests",
-            dependencies: ["YAMLConvert"],
-            path: "Tests/YAMLConvertTests"
+            name: "TransmuteTests",
+            dependencies: ["Transmute"],
+            path: "Tests/TransmuteTests"
         ),
     ]
 )

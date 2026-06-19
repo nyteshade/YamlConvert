@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 
 /// Main application entry point
 @main
-struct YAMLConvertApp: App {
+struct TransmuteApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
     @StateObject private var appState = AppState()
 
@@ -52,20 +52,24 @@ struct YAMLConvertApp: App {
             CommandGroup(replacing: .saveItem) {
                 Button("Save") {
                     guard let doc = appState.activeDocument else { return }
-                    appState.saveActiveDocument(format: doc.editingPane)
+                    appState.saveActiveDocument(format: doc.format(for: doc.editingPane))
                 }
                 .keyboardShortcut("s", modifiers: .command)
 
-                Button("Save As YAML…") {
+                Menu("Save As…") {
+                    ForEach(DocumentFormat.allCases) { format in
+                        Button("\(format.rawValue)…") {
+                            guard let doc = appState.activeDocument else { return }
+                            appState.saveDocumentAs(doc: doc, format: format)
+                        }
+                    }
+                }
+
+                Button("Save As…") {
                     guard let doc = appState.activeDocument else { return }
-                    appState.saveDocumentAs(doc: doc, format: .yaml)
+                    appState.saveDocumentAs(doc: doc, format: doc.format(for: doc.editingPane))
                 }
                 .keyboardShortcut("S", modifiers: [.command, .shift])
-
-                Button("Save As JSON…") {
-                    guard let doc = appState.activeDocument else { return }
-                    appState.saveDocumentAs(doc: doc, format: .json)
-                }
 
                 Divider()
 
@@ -97,29 +101,29 @@ struct YAMLConvertApp: App {
 
                 Divider()
 
-                Button("Show YAML Only") {
+                Button("Show Left Pane Only") {
                     guard let doc = appState.activeDocument else { return }
                     withAnimation(.easeInOut(duration: 0.25)) {
-                        if doc.showYAMLPane && !doc.showJSONPane {
-                            // YAML already solo — restore both
-                            doc.showJSONPane = true
+                        if doc.showLeftPane && !doc.showRightPane {
+                            // Left already solo — restore both
+                            doc.showRightPane = true
                         } else {
-                            doc.showYAMLPane = true
-                            doc.showJSONPane = false
+                            doc.showLeftPane = true
+                            doc.showRightPane = false
                         }
                     }
                 }
                 .keyboardShortcut("1", modifiers: [.command, .option])
 
-                Button("Show JSON Only") {
+                Button("Show Right Pane Only") {
                     guard let doc = appState.activeDocument else { return }
                     withAnimation(.easeInOut(duration: 0.25)) {
-                        if doc.showJSONPane && !doc.showYAMLPane {
-                            // JSON already solo — restore both
-                            doc.showYAMLPane = true
+                        if doc.showRightPane && !doc.showLeftPane {
+                            // Right already solo — restore both
+                            doc.showLeftPane = true
                         } else {
-                            doc.showJSONPane = true
-                            doc.showYAMLPane = false
+                            doc.showRightPane = true
+                            doc.showLeftPane = false
                         }
                     }
                 }
@@ -128,7 +132,7 @@ struct YAMLConvertApp: App {
 
             // Help menu
             CommandGroup(replacing: .help) {
-                Button("YAML Convert Help") {
+                Button("Transmute Help") {
                     showHelp()
                 }
                 .keyboardShortcut("?", modifiers: .command)
@@ -157,7 +161,7 @@ struct YAMLConvertApp: App {
 
     private func openFileDialog() {
         let panel = NSOpenPanel()
-        panel.title = "Open YAML or JSON Document"
+        panel.title = "Open Document"
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
         panel.canChooseFiles = true
@@ -165,6 +169,8 @@ struct YAMLConvertApp: App {
             .yaml,
             UTType(filenameExtension: "yml")!,
             .json,
+            UTType(filenameExtension: "toml")!,
+            UTType(filenameExtension: "toon")!,
         ]
 
         panel.begin { response in
@@ -189,15 +195,16 @@ struct YAMLConvertApp: App {
 
     private func showHelp() {
         let alert = NSAlert()
-        alert.messageText = "YAML Convert"
+        alert.messageText = "Transmute"
         alert.informativeText = """
-        A YAML ⇄ JSON converter with live preview.
+        A live converter for YAML, JSON, TOML, and TOON.
 
+        • Pick each pane's format from its header menu — convert any format to any other
         • Type in either pane to see live conversion
         • Use Pretty Print (⇧⌘P) to format documents
-        • Drag and drop YAML or JSON files onto the window
+        • Drag and drop YAML, JSON, TOML, or TOON files onto the window
         • ⌘N for new document (uses clipboard content if available)
-        • ⌘S to save, ⇧⌘S for Save As YAML
+        • ⌘S to save, ⇧⌘S for Save As (editing pane's format)
         • Toggle theme via the status bar
         • ⌘O to open files
         • ⌘W close tab / close window
