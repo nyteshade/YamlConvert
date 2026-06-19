@@ -198,23 +198,34 @@ class Document: Identifiable, ObservableObject, Equatable, Hashable {
 
     /// Load content from a file, detecting the format by extension then content.
     func load(from url: URL) throws {
-        let data = try Data(contentsOf: url)
-        guard let string = String(data: data, encoding: .utf8) else {
-            throw ConversionError.encodingError
-        }
+        let rawData = try Data(contentsOf: url)
         fileURL = url
         title = url.lastPathComponent
         isDirty = false
-        setSource(string, format: Document.detectFormat(for: url, content: string))
+
+        if let fmt = DocumentFormat(fileExtension: url.pathExtension), fmt.isBinary {
+            setSource(rawData.hexString, format: fmt)
+        } else {
+            guard let string = String(data: rawData, encoding: .utf8) else {
+                throw ConversionError.encodingError
+            }
+            setSource(string, format: Document.detectFormat(for: url, content: string))
+        }
     }
 
     /// Save the document's content serialized in `format` to disk.
     func save(to url: URL, as format: DocumentFormat) throws {
-        let content = try contentString(in: format)
-        guard let data = content.data(using: .utf8) else {
-            throw ConversionError.encodingError
+        if format.isBinary {
+            let hexContent = try contentString(in: format)
+            let data = try Data(compactHex: hexContent)
+            try data.write(to: url, options: .atomic)
+        } else {
+            let content = try contentString(in: format)
+            guard let data = content.data(using: .utf8) else {
+                throw ConversionError.encodingError
+            }
+            try data.write(to: url, options: .atomic)
         }
-        try data.write(to: url, options: .atomic)
         fileURL = url
         title = url.lastPathComponent
         isDirty = false

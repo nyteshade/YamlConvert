@@ -166,10 +166,13 @@ class AppState: ObservableObject {
             // Load failed via parser, but still show raw content (user explicitly opened file)
             doc.title = url.lastPathComponent
             doc.fileURL = url
-            if let str = try? String(contentsOf: url, encoding: .utf8) {
+            let extFormat = DocumentFormat(fileExtension: url.pathExtension)
+            if extFormat?.isBinary == true, let rawData = try? Data(contentsOf: url) {
+                doc.setSource(rawData.hexString, format: extFormat!)
+            } else if let str = try? String(contentsOf: url, encoding: .utf8) {
                 // The extension is authoritative for a file the user explicitly opened;
                 // fall back to content sniffing only if the extension is unknown.
-                if let format = DocumentFormat(fileExtension: url.pathExtension) ?? FormatDetector.sniff(str) {
+                if let format = extFormat ?? FormatDetector.sniff(str) {
                     doc.setSource(str, format: format)
                 } else {
                     // Nothing parsed but the user opened it — show raw in the left pane.
@@ -231,6 +234,8 @@ class AppState: ObservableObject {
         case .json: return [.json]
         case .toml: return [UTType(filenameExtension: "toml")!]
         case .toon: return [UTType(filenameExtension: "toon")!]
+        case .messagePack: return [UTType(filenameExtension: "msgpack") ?? .data]
+        case .cbor: return [UTType(filenameExtension: "cbor") ?? .data]
         }
     }
 

@@ -152,13 +152,22 @@ struct EditorPane: View {
                     .highPriorityGesture(TapGesture().onEnded { copyToClipboard() })
                     .help("Copy \(format.rawValue) to Clipboard")
 
-                Image(systemName: "text.alignleft")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                    .frame(width: 20, height: 20)
-                    .contentShape(Rectangle())
-                    .highPriorityGesture(TapGesture().onEnded { activate(); document.prettyPrint() })
-                    .help("Pretty Print \(format.rawValue)")
+                if !format.isBinary {
+                    Image(systemName: "text.alignleft")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                        .frame(width: 20, height: 20)
+                        .contentShape(Rectangle())
+                        .highPriorityGesture(TapGesture().onEnded { activate(); document.prettyPrint() })
+                        .help("Pretty Print \(format.rawValue)")
+                } else {
+                    // Binary: show byte count instead of pretty-print button.
+                    let byteCount = (try? Data(compactHex: document.text(for: pane)))?.count ?? 0
+                    Text("\(byteCount) B")
+                        .font(.system(size: 11))
+                        .foregroundColor(.secondary)
+                        .monospacedDigit()
+                }
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
@@ -186,27 +195,42 @@ struct EditorPane: View {
                 .fill(Color(NSColor.separatorColor).opacity(0.3))
                 .frame(height: 1)
 
-            // Editor
+            // Editor — text for text formats, hex dump for binary formats
             ZStack(alignment: .topTrailing) {
                 let textBinding = Binding(
                     get: { document.text(for: pane) },
                     set: { newValue in document.paneDidChange(pane, newValue) }
                 )
 
-                HighlightedEditor(
-                    text: textBinding,
-                    format: format,
-                    fontSize: appState.settings.fontSize,
-                    fontName: appState.settings.fontName,
-                    onTextChange: { _ in },
-                    onBecomeActive: { activate() },
-                    onCopyAction: {
-                        showCopyToast()
-                    },
-                    onPasteIntercepted: { pastedString in
-                        handleSmartPaste(pastedString)
-                    }
-                )
+                if format.isBinary {
+                    BinaryHexView(
+                        text: textBinding,
+                        format: format,
+                        fontSize: appState.settings.fontSize,
+                        fontName: appState.settings.fontName,
+                        onTextChange: { _ in },
+                        onBecomeActive: { activate() },
+                        onCopyAction: { showCopyToast() },
+                        onPasteIntercepted: { pastedString in
+                            handleSmartPaste(pastedString)
+                        }
+                    )
+                } else {
+                    HighlightedEditor(
+                        text: textBinding,
+                        format: format,
+                        fontSize: appState.settings.fontSize,
+                        fontName: appState.settings.fontName,
+                        onTextChange: { _ in },
+                        onBecomeActive: { activate() },
+                        onCopyAction: {
+                            showCopyToast()
+                        },
+                        onPasteIntercepted: { pastedString in
+                            handleSmartPaste(pastedString)
+                        }
+                    )
+                }
 
                 // Error overlay
                 if let error = document.lastError {

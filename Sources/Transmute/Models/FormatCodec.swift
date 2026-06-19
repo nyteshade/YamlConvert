@@ -8,8 +8,18 @@ enum DocumentFormat: String, CaseIterable, Identifiable {
     case json = "JSON"
     case toml = "TOML"
     case toon = "TOON"
+    case messagePack = "MessagePack"
+    case cbor = "CBOR"
 
     var id: String { rawValue }
+
+    /// True for binary formats whose pane content is a hex string, not human-readable text.
+    var isBinary: Bool {
+        switch self {
+        case .messagePack, .cbor: return true
+        default: return false
+        }
+    }
 
     /// File extensions (lowercased, no dot) conventionally used for this format.
     var fileExtensions: [String] {
@@ -18,6 +28,8 @@ enum DocumentFormat: String, CaseIterable, Identifiable {
         case .json: return ["json"]
         case .toml: return ["toml"]
         case .toon: return ["toon"]
+        case .messagePack: return ["msgpack", "mp"]
+        case .cbor: return ["cbor"]
         }
     }
 
@@ -37,6 +49,8 @@ enum ConversionError: LocalizedError {
     case invalidJSON(String)
     case invalidTOML(String)
     case invalidTOON(String)
+    case invalidMessagePack(String)
+    case invalidCBOR(String)
     case encodingError
     case unsupportedFormat(DocumentFormat)
 
@@ -46,6 +60,8 @@ enum ConversionError: LocalizedError {
         case .invalidJSON(let msg): return "JSON parsing error: \(msg)"
         case .invalidTOML(let msg): return "TOML parsing error: \(msg)"
         case .invalidTOON(let msg): return "TOON parsing error: \(msg)"
+        case .invalidMessagePack(let msg): return "MessagePack parsing error: \(msg)"
+        case .invalidCBOR(let msg): return "CBOR parsing error: \(msg)"
         case .encodingError: return "Failed to encode document"
         case .unsupportedFormat(let fmt): return "No codec registered for \(fmt.rawValue)"
         }
@@ -83,6 +99,8 @@ enum FormatRegistry {
         .json: JSONCodec(),
         .toml: TOMLCodec(),
         .toon: TOONCodec(),
+        .messagePack: MessagePackCodec(),
+        .cbor: CBORCodec(),
     ]
 
     /// Resolve the codec for a format, or throw if none is registered.

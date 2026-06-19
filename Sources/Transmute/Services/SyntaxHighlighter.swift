@@ -65,6 +65,8 @@ struct SyntaxHighlighter {
         // YAML and TOON share the indentation-based lexer; TOON's block syntax is
         // close enough to YAML that the YAML lexer is a faithful approximation.
         case .yaml, .toon: tokens = YAMLLexer.lex(text)
+        // Binary formats render as hex dump in a dedicated view — no token highlighting needed.
+        case .messagePack, .cbor: tokens = []
         }
         let baseFont = NSFont(name: fontName, size: fontSize)
             ?? NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
